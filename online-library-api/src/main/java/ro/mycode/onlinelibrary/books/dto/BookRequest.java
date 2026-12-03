@@ -6,7 +6,8 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.util.Set;
+import java.util.List;
+import org.hibernate.validator.constraints.UniqueElements;
 import ro.mycode.onlinelibrary.system.validation.NotAfterCurrentYear;
 
 public record BookRequest(
@@ -14,5 +15,5 @@ public record BookRequest(
         @NotBlank @Size(max = 200) String title,
         @NotNull @Min(1450) @NotAfterCurrentYear Integer publishedYear,
         @NotNull @Min(1) Integer totalCopies,
-        @NotEmpty Set<@NotNull Long> authorIds) {
+        @NotEmpty @UniqueElements List<@NotNull Long> authorIds) {
 }

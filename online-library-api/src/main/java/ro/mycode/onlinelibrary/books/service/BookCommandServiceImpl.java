@@ -3,6 +3,7 @@ package ro.mycode.onlinelibrary.books.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -59,7 +60,7 @@ public class BookCommandServiceImpl implements BookCommandService {
         bookRepository.delete(book);
     }
 
-    private Set<Author> findAuthors(Set<Long> authorIds) {
+    private Set<Author> findAuthors(List<Long> authorIds) {
         Map<Long, Author> found = authorRepository.findAllById(authorIds).stream()
                 .collect(Collectors.toMap(Author::getId, Function.identity()));
         Set<Author> authors = new LinkedHashSet<>();

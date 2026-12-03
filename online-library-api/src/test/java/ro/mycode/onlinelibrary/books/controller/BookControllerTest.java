@@ -139,6 +139,24 @@ class BookControllerTest {
     }
 
     @Test
+    void createAndUpdateReturn400WhenAuthorIdsContainDuplicates() throws Exception {
+        // Arrange
+        String duplicatesJson = """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [1, 1]}
+                """;
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(duplicatesJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Request validation failed"))
+                .andExpect(jsonPath("$.errors.authorIds").exists());
+        mockMvc.perform(put("/api/books/1").contentType(MediaType.APPLICATION_JSON).content(duplicatesJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.authorIds").exists());
+        verifyNoInteractions(bookCommandService);
+    }
+
+    @Test
     void createReturns404WhenAnAuthorDoesNotExist() throws Exception {
         // Arrange
         when(bookCommandService.create(any(BookRequest.class))).thenThrow(new AuthorNotFoundException(1L));

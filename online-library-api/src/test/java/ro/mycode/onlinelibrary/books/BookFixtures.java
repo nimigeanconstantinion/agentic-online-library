@@ -21,7 +21,7 @@ public final class BookFixtures {
     }
 
     public static BookRequest duneRequest() {
-        return new BookRequest(DUNE_ISBN, "Dune", 1965, 3, Set.of(1L));
+        return new BookRequest(DUNE_ISBN, "Dune", 1965, 3, List.of(1L));
     }
 
     public static Book dune(Long id) {

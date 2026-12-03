@@ -220,6 +220,25 @@ class BookIT {
     }
 
     @Test
+    void createAndUpdateReturn400WhenAuthorIdsContainDuplicates() throws Exception {
+        // Arrange
+        Book book = saveBook("9780441013593", "Dune", 2005);
+        String json = """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [%d, %d]}
+                """.formatted(herbert.getId(), herbert.getId());
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.authorIds").exists());
+        mockMvc.perform(put("/api/books/" + book.getId()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.authorIds").exists());
+        assertThat(bookRepository.count()).isEqualTo(1);
+        assertThat(bookRepository.findById(book.getId()).orElseThrow().getIsbn()).isEqualTo("9780441013593");
+    }
+
+    @Test
     void createLinksTwoAuthorsAndUpdateReplacesThem() throws Exception {
         // Arrange
         Author asimov = authorRepository.save(Author.builder().fullName("Isaac Asimov").build());

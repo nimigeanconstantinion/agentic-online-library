@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -47,7 +46,7 @@ class BookCommandServiceTest {
     void createSavesBookWithCreationDateFromClock() {
         // Arrange
         when(bookRepository.existsByIsbn(BookFixtures.DUNE_ISBN)).thenReturn(false);
-        when(authorRepository.findAllById(Set.of(1L))).thenReturn(List.of(AuthorFixtures.herbert(1L)));
+        when(authorRepository.findAllById(List.of(1L))).thenReturn(List.of(AuthorFixtures.herbert(1L)));
         when(clock.instant()).thenReturn(BookFixtures.CREATED_AT);
         when(bookRepository.save(any(Book.class))).thenReturn(BookFixtures.dune(1L));
 
@@ -79,7 +78,7 @@ class BookCommandServiceTest {
     void createThrowsWhenAnAuthorDoesNotExist() {
         // Arrange
         when(bookRepository.existsByIsbn(BookFixtures.DUNE_ISBN)).thenReturn(false);
-        when(authorRepository.findAllById(Set.of(1L))).thenReturn(List.of());
+        when(authorRepository.findAllById(List.of(1L))).thenReturn(List.of());
 
         // Act + Assert
         assertThatThrownBy(() -> bookCommandService.create(BookFixtures.duneRequest()))
@@ -91,10 +90,10 @@ class BookCommandServiceTest {
     @Test
     void updateCopiesRequestFieldsOntoExistingBook() {
         // Arrange
-        BookRequest request = new BookRequest("9780441013593", "Dune (40th Anniversary)", 2005, 5, Set.of(2L));
+        BookRequest request = new BookRequest("9780441013593", "Dune (40th Anniversary)", 2005, 5, List.of(2L));
         when(bookRepository.findById(1L)).thenReturn(Optional.of(BookFixtures.dune(1L)));
         when(bookRepository.existsByIsbnAndIdNot("9780441013593", 1L)).thenReturn(false);
-        when(authorRepository.findAllById(Set.of(2L))).thenReturn(List.of(AuthorFixtures.asimov(2L)));
+        when(authorRepository.findAllById(List.of(2L))).thenReturn(List.of(AuthorFixtures.asimov(2L)));
         when(bookRepository.save(any(Book.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // Act
@@ -115,7 +114,7 @@ class BookCommandServiceTest {
         // Arrange
         when(bookRepository.findById(1L)).thenReturn(Optional.of(BookFixtures.dune(1L)));
         when(bookRepository.existsByIsbnAndIdNot(BookFixtures.DUNE_ISBN, 1L)).thenReturn(false);
-        when(authorRepository.findAllById(Set.of(1L))).thenReturn(List.of());
+        when(authorRepository.findAllById(List.of(1L))).thenReturn(List.of());
 
         // Act + Assert
         assertThatThrownBy(() -> bookCommandService.update(1L, BookFixtures.duneRequest()))
