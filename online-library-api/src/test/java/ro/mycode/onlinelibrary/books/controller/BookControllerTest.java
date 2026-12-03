@@ -27,17 +27,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
+import ro.mycode.onlinelibrary.books.dto.BookSearchRequest;
 import ro.mycode.onlinelibrary.books.exceptions.BookAlreadyExistsException;
 import ro.mycode.onlinelibrary.books.exceptions.BookNotFoundException;
 import ro.mycode.onlinelibrary.books.service.BookCommandService;
 import ro.mycode.onlinelibrary.books.service.BookQueryService;
+import ro.mycode.onlinelibrary.system.PageResponse;
 
 @WebMvcTest(BookController.class)
 @Import(BookControllerTest.FixedClockConfig.class)
 class BookControllerTest {
 
     private static final String DUNE_JSON = """
-            {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3}
+            {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [1]}
             """;
 
     @Autowired
@@ -59,17 +61,20 @@ class BookControllerTest {
     }
 
     @Test
-    void findAllReturns200WithBooks() throws Exception {
+    void searchReturns200WithPageOfBooks() throws Exception {
         // Arrange
-        when(bookQueryService.findAll()).thenReturn(List.of(BookFixtures.duneResponse(1L)));
+        when(bookQueryService.search(new BookSearchRequest(null, null, 0, 12, "title", "asc")))
+                .thenReturn(new PageResponse<>(List.of(BookFixtures.duneResponse(1L)), 0, 12, 1, 1));
 
         // Act + Assert
         mockMvc.perform(get("/api/books"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(1))
-                .andExpect(jsonPath("$[0].isbn").value("9780441172719"))
-                .andExpect(jsonPath("$[0].availableCopies").value(3))
-                .andExpect(jsonPath("$[0].createdAt").value("2026-01-15T10:00:00Z"));
+                .andExpect(jsonPath("$.content[0].id").value(1))
+                .andExpect(jsonPath("$.content[0].isbn").value("9780441172719"))
+                .andExpect(jsonPath("$.content[0].availableCopies").value(3))
+                .andExpect(jsonPath("$.content[0].createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.content[0].authors[0].fullName").value("Frank Herbert"))
+                .andExpect(jsonPath("$.totalElements").value(1));
     }
 
     @Test
@@ -150,7 +155,7 @@ class BookControllerTest {
     void createReturns400WhenPublishedYearIsInTheFuture() throws Exception {
         // Arrange
         String futureJson = """
-                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 2027, "totalCopies": 3}
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 2027, "totalCopies": 3, "authorIds": [1]}
                 """;
 
         // Act + Assert
@@ -164,7 +169,7 @@ class BookControllerTest {
     void createAcceptsCurrentYear() throws Exception {
         // Arrange
         String currentYearJson = """
-                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 2026, "totalCopies": 3}
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 2026, "totalCopies": 3, "authorIds": [1]}
                 """;
         when(bookCommandService.create(any(BookRequest.class))).thenReturn(BookFixtures.duneResponse(1L));
 

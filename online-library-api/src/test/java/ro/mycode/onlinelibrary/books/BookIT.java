@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import ro.mycode.onlinelibrary.TestcontainersConfiguration;
+import ro.mycode.onlinelibrary.authors.model.Author;
+import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
 import ro.mycode.onlinelibrary.books.model.Book;
 import ro.mycode.onlinelibrary.books.repository.BookRepository;
 
@@ -30,15 +34,16 @@ import ro.mycode.onlinelibrary.books.repository.BookRepository;
 @Import({TestcontainersConfiguration.class, BookIT.FixedClockConfig.class})
 class BookIT {
 
-    private static final String DUNE_JSON = """
-            {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3}
-            """;
-
     @Autowired
     private MockMvc mockMvc;
 
     @Autowired
     private BookRepository bookRepository;
+
+    @Autowired
+    private AuthorRepository authorRepository;
+
+    private Author herbert;
 
     @TestConfiguration(proxyBeanMethods = false)
     static class FixedClockConfig {
@@ -53,15 +58,24 @@ class BookIT {
     @BeforeEach
     void setUp() {
         bookRepository.deleteAll();
+        authorRepository.deleteAll();
+        herbert = authorRepository.save(Author.builder().fullName("Frank Herbert").build());
+    }
+
+    private String duneJson() {
+        return """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [%d]}
+                """.formatted(herbert.getId());
     }
 
     @Test
     void createPersistsBookAndLocationLeadsToIt() throws Exception {
         // Act
-        String location = mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(DUNE_JSON))
+        String location = mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(duneJson()))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("Location"))
                 .andExpect(jsonPath("$.availableCopies").value(3))
+                .andExpect(jsonPath("$.authors[0].fullName").value("Frank Herbert"))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andReturn().getResponse().getHeader("Location");
 
@@ -82,7 +96,7 @@ class BookIT {
         saveBook("9780441172719", "Dune", 1965);
 
         // Act + Assert
-        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(DUNE_JSON))
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(duneJson()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Book with ISBN '9780441172719' already exists"));
         assertThat(bookRepository.count()).isEqualTo(1);
@@ -94,7 +108,7 @@ class BookIT {
         saveBook("9780441013593", "Dune", 2005);
 
         // Act + Assert
-        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(DUNE_JSON))
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(duneJson()))
                 .andExpect(status().isCreated());
         assertThat(bookRepository.count()).isEqualTo(2);
     }
@@ -103,8 +117,8 @@ class BookIT {
     void createReturns400WhenPublishedYearIsAfterClockYear() throws Exception {
         // Arrange
         String futureJson = """
-                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 2027, "totalCopies": 3}
-                """;
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 2027, "totalCopies": 3, "authorIds": [%d]}
+                """.formatted(herbert.getId());
 
         // Act + Assert
         mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(futureJson))
@@ -114,7 +128,7 @@ class BookIT {
     }
 
     @Test
-    void findAllReturnsBooksSortedByTitle() throws Exception {
+    void searchReturnsBooksSortedByTitleByDefault() throws Exception {
         // Arrange
         saveBook("9780553293357", "Foundation", 1951);
         saveBook("9780441172719", "Dune", 1965);
@@ -123,10 +137,10 @@ class BookIT {
         // Act + Assert
         mockMvc.perform(get("/api/books"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].title").value("Dune"))
-                .andExpect(jsonPath("$[1].title").value("Foundation"))
-                .andExpect(jsonPath("$[2].title").value("The Hobbit"));
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.content[0].title").value("Dune"))
+                .andExpect(jsonPath("$.content[1].title").value("Foundation"))
+                .andExpect(jsonPath("$.content[2].title").value("The Hobbit"));
     }
 
     @Test
@@ -134,8 +148,9 @@ class BookIT {
         // Arrange
         Book book = saveBook("9780441172719", "Dune", 1965);
         String updateJson = """
-                {"isbn": "9780441013593", "title": "Dune (40th Anniversary)", "publishedYear": 2005, "totalCopies": 5}
-                """;
+                {"isbn": "9780441013593", "title": "Dune (40th Anniversary)", "publishedYear": 2005, "totalCopies": 5,
+                 "authorIds": [%d]}
+                """.formatted(herbert.getId());
 
         // Act
         mockMvc.perform(put("/api/books/" + book.getId()).contentType(MediaType.APPLICATION_JSON).content(updateJson))
@@ -157,7 +172,7 @@ class BookIT {
         Book foundation = saveBook("9780553293357", "Foundation", 1951);
 
         // Act + Assert
-        mockMvc.perform(put("/api/books/" + foundation.getId()).contentType(MediaType.APPLICATION_JSON).content(DUNE_JSON))
+        mockMvc.perform(put("/api/books/" + foundation.getId()).contentType(MediaType.APPLICATION_JSON).content(duneJson()))
                 .andExpect(status().isConflict());
         assertThat(bookRepository.findById(foundation.getId()).orElseThrow().getIsbn()).isEqualTo("9780553293357");
     }
@@ -182,6 +197,7 @@ class BookIT {
                 .publishedYear(publishedYear)
                 .totalCopies(2)
                 .createdAt(BookFixtures.CREATED_AT)
+                .authors(new LinkedHashSet<>(Set.of(herbert)))
                 .build());
     }
 }
