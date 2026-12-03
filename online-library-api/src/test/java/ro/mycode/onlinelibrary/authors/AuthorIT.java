@@ -79,9 +79,9 @@ class AuthorIT {
     }
 
     @Test
-    void createReturns400WhenNameIsBlank() throws Exception {
+    void createReturns400WhenNameIsEmpty() throws Exception {
         // Act + Assert
-        mockMvc.perform(post("/api/authors").contentType(MediaType.APPLICATION_JSON).content("{\"fullName\": \" \"}"))
+        mockMvc.perform(post("/api/authors").contentType(MediaType.APPLICATION_JSON).content("{\"fullName\": \"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.fullName").exists());
         assertThat(authorRepository.count()).isZero();

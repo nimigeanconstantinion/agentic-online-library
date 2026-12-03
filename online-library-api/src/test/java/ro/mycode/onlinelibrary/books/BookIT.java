@@ -239,6 +239,40 @@ class BookIT {
     }
 
     @Test
+    void updateReturns404WhenAuthorDoesNotExistAndLeavesBookUnchanged() throws Exception {
+        // Arrange
+        Book book = saveBook("9780441172719", "Dune", 1965);
+        long missingId = herbert.getId() + 1000;
+        String json = """
+                {"isbn": "9780441013593", "title": "Changed", "publishedYear": 2005, "totalCopies": 9, "authorIds": [%d]}
+                """.formatted(missingId);
+
+        // Act + Assert
+        mockMvc.perform(put("/api/books/" + book.getId()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Author with id " + missingId + " was not found"));
+        Book unchanged = bookRepository.findById(book.getId()).orElseThrow();
+        assertThat(unchanged.getIsbn()).isEqualTo("9780441172719");
+        assertThat(unchanged.getTitle()).isEqualTo("Dune");
+        assertThat(unchanged.getTotalCopies()).isEqualTo(2);
+        assertThat(unchanged.getAuthors()).extracting(Author::getId).containsExactly(herbert.getId());
+    }
+
+    @Test
+    void createReturns400WhenTitleIsEmpty() throws Exception {
+        // Arrange
+        String json = """
+                {"isbn": "9780441172719", "title": "", "publishedYear": 1965, "totalCopies": 3, "authorIds": [%d]}
+                """.formatted(herbert.getId());
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.title").exists());
+        assertThat(bookRepository.count()).isZero();
+    }
+
+    @Test
     void createLinksTwoAuthorsAndUpdateReplacesThem() throws Exception {
         // Arrange
         Author asimov = authorRepository.save(Author.builder().fullName("Isaac Asimov").build());
