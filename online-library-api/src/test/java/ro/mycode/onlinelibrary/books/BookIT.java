@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Clock;
 import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -190,14 +190,177 @@ class BookIT {
         assertThat(bookRepository.count()).isZero();
     }
 
+    @Test
+    void createReturns404WhenAuthorDoesNotExistWithoutNewRow() throws Exception {
+        // Arrange
+        long missingId = herbert.getId() + 1000;
+        String json = """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [%d]}
+                """.formatted(missingId);
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Author with id " + missingId + " was not found"));
+        assertThat(bookRepository.count()).isZero();
+    }
+
+    @Test
+    void createReturns400WhenAuthorIdsAreEmpty() throws Exception {
+        // Arrange
+        String json = """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": []}
+                """;
+
+        // Act + Assert
+        mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.authorIds").exists());
+        assertThat(bookRepository.count()).isZero();
+    }
+
+    @Test
+    void createLinksTwoAuthorsAndUpdateReplacesThem() throws Exception {
+        // Arrange
+        Author asimov = authorRepository.save(Author.builder().fullName("Isaac Asimov").build());
+        String twoAuthorsJson = """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [%d, %d]}
+                """.formatted(herbert.getId(), asimov.getId());
+        String onlyAsimovJson = """
+                {"isbn": "9780441172719", "title": "Dune", "publishedYear": 1965, "totalCopies": 3, "authorIds": [%d]}
+                """.formatted(asimov.getId());
+
+        // Act
+        String location = mockMvc.perform(post("/api/books").contentType(MediaType.APPLICATION_JSON).content(twoAuthorsJson))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authors.length()").value(2))
+                .andExpect(jsonPath("$.authors[0].fullName").value("Frank Herbert"))
+                .andExpect(jsonPath("$.authors[1].fullName").value("Isaac Asimov"))
+                .andReturn().getResponse().getHeader("Location");
+        mockMvc.perform(put(location).contentType(MediaType.APPLICATION_JSON).content(onlyAsimovJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authors.length()").value(1));
+
+        // Assert
+        mockMvc.perform(get(location))
+                .andExpect(jsonPath("$.authors[0].fullName").value("Isaac Asimov"));
+    }
+
+    @Test
+    void searchFiltersByAuthorAndListsBookWithTwoAuthorsOnce() throws Exception {
+        // Arrange
+        Author asimov = authorRepository.save(Author.builder().fullName("Isaac Asimov").build());
+        saveBook("9780441172719", "Dune", 1965, herbert);
+        saveBook("9780553293357", "Foundation", 1951, asimov);
+        saveBook("9780000000002", "Shared", 1990, herbert, asimov);
+
+        // Act + Assert
+        mockMvc.perform(get("/api/books").param("authorId", herbert.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].title").value("Dune"))
+                .andExpect(jsonPath("$.content[1].title").value("Shared"))
+                .andExpect(jsonPath("$.content[1].authors.length()").value(2));
+        mockMvc.perform(get("/api/books"))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.content.length()").value(3));
+    }
+
+    @Test
+    void searchFiltersByTitleIgnoringCaseAndCombinesWithAuthor() throws Exception {
+        // Arrange
+        Author asimov = authorRepository.save(Author.builder().fullName("Isaac Asimov").build());
+        saveBook("9780441172719", "Dune", 1965, herbert);
+        saveBook("9780441013593", "Children of Dune", 1976, herbert);
+        saveBook("9780000000003", "Dune Companion", 1990, asimov);
+
+        // Act + Assert
+        mockMvc.perform(get("/api/books").param("search", "DUNE"))
+                .andExpect(jsonPath("$.totalElements").value(3));
+        mockMvc.perform(get("/api/books").param("search", "dune").param("authorId", herbert.getId().toString()))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].title").value("Children of Dune"))
+                .andExpect(jsonPath("$.content[1].title").value("Dune"));
+    }
+
+    @Test
+    void searchPagesWithDescendingSort() throws Exception {
+        // Arrange
+        saveBook("9780000000010", "Book A", 1950, herbert);
+        saveBook("9780000000011", "Book B", 1960, herbert);
+        saveBook("9780000000012", "Book C", 1970, herbert);
+        saveBook("9780000000013", "Book D", 1980, herbert);
+        saveBook("9780000000014", "Book E", 1990, herbert);
+
+        // Act + Assert
+        mockMvc.perform(get("/api/books").param("sort", "publishedYear").param("direction", "desc")
+                        .param("size", "2").param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(5))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].title").value("Book C"))
+                .andExpect(jsonPath("$.content[1].title").value("Book B"));
+    }
+
+    @Test
+    void searchTreatsPercentAndUnderscoreLiterally() throws Exception {
+        // Arrange
+        saveBook("9780000000020", "100% Java", 2000, herbert);
+        saveBook("9780000000021", "snake_case", 2001, herbert);
+        saveBook("9780000000022", "Plain", 2002, herbert);
+
+        // Act + Assert
+        mockMvc.perform(get("/api/books").param("search", "%"))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].title").value("100% Java"));
+        mockMvc.perform(get("/api/books").param("search", "_"))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].title").value("snake_case"));
+    }
+
+    @Test
+    void searchReturns400WhenSizeIsAboveMaximumOrNotANumberOrSortIsUnknown() throws Exception {
+        // Act + Assert
+        mockMvc.perform(get("/api/books").param("size", "51"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.size").exists());
+        mockMvc.perform(get("/api/books").param("size", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.size").value("Invalid value 'abc'"));
+        mockMvc.perform(get("/api/books").param("sort", "isbn"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.sort").exists());
+    }
+
+    @Test
+    void deleteBookKeepsItsAuthors() throws Exception {
+        // Arrange
+        Book book = saveBook("9780441172719", "Dune", 1965, herbert);
+
+        // Act
+        mockMvc.perform(delete("/api/books/" + book.getId()))
+                .andExpect(status().isNoContent());
+
+        // Assert
+        assertThat(authorRepository.findById(herbert.getId())).isPresent();
+    }
+
     private Book saveBook(String isbn, String title, int publishedYear) {
+        return saveBook(isbn, title, publishedYear, herbert);
+    }
+
+    private Book saveBook(String isbn, String title, int publishedYear, Author... authors) {
         return bookRepository.save(Book.builder()
                 .isbn(isbn)
                 .title(title)
                 .publishedYear(publishedYear)
                 .totalCopies(2)
                 .createdAt(BookFixtures.CREATED_AT)
-                .authors(new LinkedHashSet<>(Set.of(herbert)))
+                .authors(new LinkedHashSet<>(List.of(authors)))
                 .build());
     }
 }
