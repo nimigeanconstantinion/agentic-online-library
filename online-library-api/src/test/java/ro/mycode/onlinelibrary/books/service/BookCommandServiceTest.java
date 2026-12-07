@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ro.mycode.onlinelibrary.authors.AuthorFixtures;
+import ro.mycode.onlinelibrary.authors.exceptions.AuthorNotFoundException;
+import ro.mycode.onlinelibrary.authors.repository.AuthorRepository;
 import ro.mycode.onlinelibrary.books.BookFixtures;
 import ro.mycode.onlinelibrary.books.dto.BookRequest;
 import ro.mycode.onlinelibrary.books.dto.BookResponse;
@@ -30,6 +34,9 @@ class BookCommandServiceTest {
     private BookRepository bookRepository;
 
     @Mock
+    private AuthorRepository authorRepository;
+
+    @Mock
     private Clock clock;
 
     @InjectMocks
@@ -39,6 +46,7 @@ class BookCommandServiceTest {
     void createSavesBookWithCreationDateFromClock() {
         // Arrange
         when(bookRepository.existsByIsbn(BookFixtures.DUNE_ISBN)).thenReturn(false);
+        when(authorRepository.findAllById(List.of(1L))).thenReturn(List.of(AuthorFixtures.herbert(1L)));
         when(clock.instant()).thenReturn(BookFixtures.CREATED_AT);
         when(bookRepository.save(any(Book.class))).thenReturn(BookFixtures.dune(1L));
 
@@ -50,6 +58,7 @@ class BookCommandServiceTest {
         verify(bookRepository).save(saved.capture());
         assertThat(saved.getValue().getCreatedAt()).isEqualTo(BookFixtures.CREATED_AT);
         assertThat(saved.getValue().getIsbn()).isEqualTo(BookFixtures.DUNE_ISBN);
+        assertThat(saved.getValue().getAuthors()).extracting("fullName").containsExactly("Frank Herbert");
         assertThat(created).isEqualTo(BookFixtures.duneResponse(1L));
     }
 
@@ -66,11 +75,25 @@ class BookCommandServiceTest {
     }
 
     @Test
+    void createThrowsWhenAnAuthorDoesNotExist() {
+        // Arrange
+        when(bookRepository.existsByIsbn(BookFixtures.DUNE_ISBN)).thenReturn(false);
+        when(authorRepository.findAllById(List.of(1L))).thenReturn(List.of());
+
+        // Act + Assert
+        assertThatThrownBy(() -> bookCommandService.create(BookFixtures.duneRequest()))
+                .isInstanceOf(AuthorNotFoundException.class)
+                .hasMessage("Author with id 1 was not found");
+        verify(bookRepository, never()).save(any(Book.class));
+    }
+
+    @Test
     void updateCopiesRequestFieldsOntoExistingBook() {
         // Arrange
-        BookRequest request = new BookRequest("9780441013593", "Dune (40th Anniversary)", 2005, 5);
+        BookRequest request = new BookRequest("9780441013593", "Dune (40th Anniversary)", 2005, 5, List.of(2L));
         when(bookRepository.findById(1L)).thenReturn(Optional.of(BookFixtures.dune(1L)));
         when(bookRepository.existsByIsbnAndIdNot("9780441013593", 1L)).thenReturn(false);
+        when(authorRepository.findAllById(List.of(2L))).thenReturn(List.of(AuthorFixtures.asimov(2L)));
         when(bookRepository.save(any(Book.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // Act
@@ -83,6 +106,21 @@ class BookCommandServiceTest {
         assertThat(updated.totalCopies()).isEqualTo(5);
         assertThat(updated.availableCopies()).isEqualTo(5);
         assertThat(updated.createdAt()).isEqualTo(BookFixtures.CREATED_AT);
+        assertThat(updated.authors()).containsExactly(AuthorFixtures.asimovResponse(2L));
+    }
+
+    @Test
+    void updateThrowsWhenAnAuthorDoesNotExist() {
+        // Arrange
+        when(bookRepository.findById(1L)).thenReturn(Optional.of(BookFixtures.dune(1L)));
+        when(bookRepository.existsByIsbnAndIdNot(BookFixtures.DUNE_ISBN, 1L)).thenReturn(false);
+        when(authorRepository.findAllById(List.of(1L))).thenReturn(List.of());
+
+        // Act + Assert
+        assertThatThrownBy(() -> bookCommandService.update(1L, BookFixtures.duneRequest()))
+                .isInstanceOf(AuthorNotFoundException.class)
+                .hasMessage("Author with id 1 was not found");
+        verify(bookRepository, never()).save(any(Book.class));
     }
 
     @Test
